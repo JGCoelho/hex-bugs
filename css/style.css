@@ -1,0 +1,1099 @@
+:root {
+  --bg: #241004;
+  --panel: rgba(18, 22, 28, 0.96);
+  --panel-solid: #14181e;
+  --line: rgba(255, 255, 255, 0.08);
+  --text: #e9eef6;
+  --dim: #8b95a5;
+  --accent: #ffd166;
+  --green: #5ee6a0;
+  --violet: #b58cff;
+  --white-body: #e9e1cd;
+  --black-body: #272b33;
+  --radius: 14px;
+  --font: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  /* One knob for the whole interface: it grows with the window. */
+  --tile: clamp(54px, 3.6vw, 78px);
+}
+
+* { box-sizing: border-box; }
+
+html {
+  /* 17px on a 1440px window, 19px at 1920, capped at 22px. */
+  font-size: clamp(17px, 0.42vw + 11px, 22px);
+}
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 1rem;
+  -webkit-font-smoothing: antialiased;
+}
+
+#scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+/* ---------------- HUD ---------------- */
+
+/* The HUD is one row across the top -- position pill, opponent's reserve, menu
+   button -- with the drawer (#hud-body) under it while the menu is open. The row
+   is pinned: the drawer scrolls inside itself, so a drawer taller than the window
+   never shrinks the row (a scrollbar on the HUD used to do exactly that, and took
+   the button with it -- and the X that replaces the button has to stay put). */
+#hud {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  /* Wide enough for the row across the top -- the pill, eight opponent tiles and
+     the button -- while the drawer below it keeps a reading width of its own. */
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  /* Nothing here scrolls: the row must not move, and the drawer owns its own
+     overflow (see #hud-body). It is not `hidden` because the undo arrow hangs
+     under the row, out of the flow: clipped here it would never be seen. */
+  overflow: visible;
+  overscroll-behavior: contain;
+}
+
+#hud-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: clamp(340px, 24vw, 500px);
+  /* The reading width has a floor of 340px, which a 320px phone does not have.
+     Without this the drawer hangs out of the HUD and gets clipped. */
+  max-width: 100%;
+  /* The drawer is the scroll container: it takes whatever height the row leaves
+     and scrolls its own panels, so the row above never reflows. */
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #2c333d transparent;
+}
+#hud-body[hidden] { display: none; }
+
+/* The panel colour is 96% opaque, so a backdrop blur behind it would be four
+   percent of a blur: no visible difference, and over an animating canvas it means
+   the compositor re-blurs the whole card on every frame. Left off on purpose. */
+.panel.opp,
+#hud-body > * {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  flex: none; /* never squash a panel; the drawer scrolls instead */
+}
+
+/* The top bar: the position as a pill, the opponent's reserve in a hexagon-shaped
+   strip, and the menu button as the strip's last segment. */
+.topbar {
+  flex: none; /* the drawer shrinks, the row does not */
+  --row-gap: 8px;
+  display: flex;
+  align-items: stretch;
+  gap: var(--row-gap);
+  align-self: center;
+}
+
+.panel.opp {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  /* Solid, unlike the drawer's cards: the bar is one shape with the menu button's
+     segment, and two 96% layers meeting leave the table showing through the join.
+     The four percent it gives up is the glass in a dark bar -- invisible here, and
+     the seam is not. */
+  background: var(--panel-solid);
+  /* Squared off on the right, and no border there: the menu button carries on the
+     bar, so a line down the join would read as two boxes again (see #btn-menu). */
+  border-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+/* The menu button is the reserve bar's last segment, not a chip beside it: the
+   row's gap is cancelled with a negative margin, the panel's right edge is squared
+   and unlined, the button's left border is transparent, and the two boxes read as
+   one strip. It is still a separate element -- that is what lets the drawer take
+   the rest of the bar away without dragging the X with it -- and the box it
+   occupies is the same in both states: the border keeps its 1px either way and only
+   changes colour, and a corner radius is paint rather than layout, so the X lands
+   exactly on the button's rect when the menu opens. */
+#btn-menu {
+  flex: none;
+  align-self: stretch;
+  width: 46px;
+  /* The row's gap, cancelled, plus one pixel of overlap: with the two boxes merely
+     touching, a HUD width that is not a whole number of pixels leaves the join
+     half-covered by each -- and at 96% opacity that draws the table through it as
+     a hairline. Overlapping puts a solid edge under the seam instead. */
+  margin-left: calc(-1 * var(--row-gap) - 1px);
+  padding: 0;
+  display: grid;
+  place-content: center;
+  gap: 5px;
+  background: var(--panel-solid);
+  border: 1px solid var(--line);
+  border-left-color: transparent;
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+#btn-menu:hover { background: #1d232c; }
+body.menu-open #btn-menu {
+  border-left-color: var(--line);
+  border-radius: var(--radius);
+}
+body.menu-open #btn-menu:hover { border-color: rgba(255, 255, 255, 0.16); }
+
+/* Three horizontal lines, drawn rather than typed so they stay crisp. */
+.menu i {
+  display: block;
+  width: 20px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--text);
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+#hud.open .menu i:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+#hud.open .menu i:nth-child(2) { opacity: 0; }
+#hud.open .menu i:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+
+h2 {
+  margin: 0 0 12px;
+  font-size: 0.66rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--dim);
+  font-weight: 600;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+h2 small {
+  font-size: 0.66rem;
+  letter-spacing: 0.1em;
+  color: var(--text);
+  opacity: 0.75;
+}
+
+/* ---------------- status ---------------- */
+
+.status { padding: 16px 18px !important; }
+
+.turnline {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 1.18rem;
+  font-weight: 600;
+}
+
+.dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: inline-block;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18) inset;
+}
+.dot.w { background: var(--white-body); }
+.dot.b { background: var(--black-body); }
+
+.meta {
+  margin-top: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.73rem;
+  color: var(--dim);
+  letter-spacing: 0.04em;
+}
+
+.notice {
+  margin: 9px 0 0;
+  font-size: 0.76rem;
+  line-height: 1.35;
+  color: var(--accent);
+}
+
+/* ---------------- strength bar ---------------- */
+
+/* Board strength, as a pill standing beside the top bar. It is vertical because
+   the bar is already eight tiles wide: a horizontal track there would either
+   push the tiles narrower or wrap, and a thin column costs one hexagonal tile's
+   worth of width instead. The white side grows from the bottom, so "more white"
+   reads as "fuller", the same direction as the tiles above it. */
+.strength {
+  flex: none;
+  width: 15px;
+  align-self: stretch;
+  position: relative;
+  border-radius: 999px;
+  background: #272b33; /* black body: the "black side" of the track */
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14) inset;
+}
+
+/* Playing Black turns the track over, so the dark side -- yours -- is the one at
+   the base of the screen. The fill itself keeps growing from the element's
+   bottom, so the flip is all it takes; the pill is symmetric, and so is the
+   hairline at its middle. */
+.strength.inv { transform: rotate(180deg); }
+
+/* The fill spans the track and its height is the share; see setStrength in
+   main.js, which writes one custom property and nothing else. */
+.strength-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--share, 50%);
+  background: var(--white-body);
+  transition: height 0.35s ease, width 0.35s ease, opacity 0.25s ease;
+}
+
+/* A hairline at the 50/50 midpoint. */
+.strength-center {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  background: rgba(10, 13, 17, 0.55);
+}
+
+/* The engine's number, in the drawer under the turn and the move count. */
+.evalnote {
+  margin: 7px 0 0;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: var(--dim);
+  text-align: left;
+  transition: opacity 0.25s ease;
+}
+
+.evalnote[hidden] { display: none; }
+
+.evalnote.stale { opacity: 0.5; }
+.strength.stale .strength-fill { opacity: 0.55; }
+
+/* ---------------- reserve trays ---------------- */
+
+.tray {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+/* The active player's reserve: bottom centre, one row of tiles. --free-cx is
+   the middle of the area the HUD leaves free (set in placeBoard), so the bar
+   never slides under the sidebar. */
+#traybar {
+  position: fixed;
+  left: var(--free-cx, 50%);
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  /* The bottom padding is the badge's: the count hangs half a disc below each
+     tile, and at 12px it was sitting on the panel's edge. */
+  padding: 12px 18px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  z-index: 5;
+}
+
+#traybar .tray {
+  grid-template-columns: repeat(8, var(--tile));
+  gap: 7px;
+}
+
+/* The tile itself is unclipped and the hexagon is painted by ::before. That
+   matters for one reason: `clip-path` clips descendants too, so while the shape
+   lived on the button the count had to sit inside the hexagon -- on top of the
+   piece. The number belongs to the tile, not to the drawing. */
+.bug {
+  position: relative;
+  aspect-ratio: 1 / 1.08;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.12s ease;
+  display: grid;
+  place-items: center;
+}
+
+.bug::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--white-body);
+  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+}
+
+.bug.b::before { background: var(--black-body); }
+
+.bug img {
+  position: relative;
+  z-index: 1;
+  width: 78%;
+  height: 78%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* How many of this bug are left, on the tile's bottom vertex -- half on the hex,
+   half on the bar. Orange on a black disc: the number is the one thing you
+   actually read in the reserve, and a plain dim glyph on a charcoal tile
+   disappears. It hangs here rather than inside the tile because the glyphs fill
+   the hexagon now, and a count on top of the drawing hides the drawing. */
+.bug .count {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translate(-50%, 50%);
+  z-index: 2;
+  min-width: 1.45em;
+  height: 1.45em;
+  padding: 0 0.16em;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  /* The number is the one thing read at a glance in a reserve, so it is sized
+     for reading, not for fitting: at 0.92rem the disc is 22px on a 54px tile --
+     the digit is legible from across a table, and the badge still only covers
+     the hexagon's empty bottom vertex. It scales with the tile as well, because
+     a phone tile is 39px and the same disc would swallow it. */
+  font-size: clamp(0.8rem, calc(var(--tile) * 0.28), 1.05rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--accent);
+  background: #05070a;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+/* Neither kind of unavailable tile lifts: a hover that brightens a tile nothing
+   happens on is the one piece of feedback this UI should not give. */
+.bug:hover:not(.dead):not(.locked) { transform: translateY(-2px); filter: brightness(1.06); }
+
+.bug.sel {
+  filter: drop-shadow(0 0 7px var(--accent)) brightness(1.08);
+  transform: translateY(-2px);
+}
+
+/* A slot with none left: the hexagon fades, the glyph does not -- it is drawn in
+   the reserve's red (see DEAD_INK in pieces.js), which is the one thing in the
+   strip that has to survive being looked at for a tenth of a second. Fading the
+   whole tile left a pale copy of the piece, and a pale copy reads as "still
+   here", which is exactly wrong at zero. */
+.bug.dead { cursor: default; }
+.bug.dead::before { opacity: 0.22; }
+.bug.dead .count { color: rgba(255, 209, 102, 0.55); }
+
+/* The Queen deadline: the tile is still in the reserve and still counts, it just
+   cannot be played until the Queen is. Grey, not red. */
+.bug.locked {
+  opacity: 0.28;
+  cursor: default;
+  filter: grayscale(0.6);
+}
+
+/* The tower inspector: the pieces of a clicked tower, the top of the stack at
+   the top of the card. `--chip` is set in openInspect() from the window height,
+   so a seven-high tower still fits a phone. It is a DOM card and not a 3D fan
+   because a fan would have to cover the six neighbours -- exactly the cells the
+   top piece can move to. */
+#inspect {
+  position: fixed;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+}
+/* `display: flex` above outranks the browser's `[hidden]` rule, so the card
+   needs its own: without this, setting `hidden` left it on screen for ever. */
+#inspect[hidden] { display: none; }
+#inspect .chip {
+  position: relative;
+  width: var(--chip, 36px);
+  height: calc(var(--chip, 36px) * 1.08);
+  display: grid;
+  place-items: center;
+}
+#inspect .chip::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--white-body);
+  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+}
+#inspect .chip.b::before { background: var(--black-body); }
+#inspect .chip img {
+  position: relative;
+  z-index: 1;
+  width: 78%;
+  height: 78%;
+  object-fit: contain;
+  pointer-events: none;
+}
+#inspect .chip.top { filter: drop-shadow(0 0 6px var(--accent)); }
+
+/* The opponent's reserve: one compact strip on the top bar. It is always on
+   screen and deliberately smaller than the player's own bar at the bottom. */
+.opp-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+}
+
+.opp-head small { font-size: 0.82rem; font-weight: 600; }
+
+.tray.dim {
+  /* Explicit columns, not `1fr`: the top bar is sized by its content now, and
+     `1fr` inside a max-content width is cyclic -- the browser resolved it to a
+     panel wider than the window. */
+  grid-template-columns: repeat(8, calc(var(--tile) * 0.84));
+  gap: 5px;
+}
+.tray.dim .bug { cursor: default; }
+.tray.dim .bug:hover { transform: none; filter: none; }
+/* Fade the glyphs, not the counts: the numbers are what the strip is for, and
+   at eight tiles a width an opacity trickle made them unreadable. */
+.tray.dim .bug img { opacity: 0.45; }
+/* Kept close to the live tiles rather than to the old 10%: this is a red glyph
+   saying "none left", and it has to be readable at 84% of a tile. */
+.tray.dim .bug.dead img { opacity: 0.8; }
+.tray.dim .bug.locked { opacity: 1; }
+.tray.dim .bug.locked img { opacity: 0.1; }
+
+/* A step down from the player's own bar -- the strip is 84% of a tile -- but
+   still sized to be read, not just to fit. */
+.tray.dim .bug .count {
+  font-size: clamp(0.7rem, calc(var(--tile) * 0.24), 0.9rem);
+  min-width: 1.45em;
+  height: 1.45em;
+}
+
+/* ---------------- controls ---------------- */
+
+.controls { display: flex; flex-direction: column; gap: 10px; }
+
+.row { display: flex; gap: 9px; }
+
+button,
+.btn {
+  flex: 1;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+/* A link dressed as a button (`<a class="btn">`), so the drawer can hold one that
+   leaves the page -- the rules -- without turning it into a script. */
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+/* Every hover here needs the `:not(.bug)`: a tile is a <button> too, and the
+   translucent white wash is a rectangle. It used to be shaped by the tile's
+   clip-path; now that the hexagon is painted by ::before the wash shows as a
+   rounded box behind the tile, which is the "shadow" you can see the moment the
+   pointer touches an option in the wheel. The tiles light up by brightness and
+   lift instead -- see .bug:hover and .wheel .bug. */
+button:not(.bug):hover, .btn:hover { background: rgba(255, 255, 255, 0.12); }
+button:not(.bug):active, .btn:active { transform: translateY(1px); }
+button:disabled { opacity: 0.35; cursor: default; transform: none; }
+
+button.primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: #201a08;
+}
+button.primary:hover { background: #ffdc8a; }
+
+/* Undo: one small control that hangs under the right end of the row, where it is
+   out of the drawer's way and reachable without opening anything. It is out of the
+   flow on purpose -- the row must keep its height, or the camera's free area (which
+   is measured from the HUD's box) would shrink the moment the first move made the
+   arrow appear. */
+.undo {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: grid;
+  place-content: center;
+  /* The same paint as the bars it sits under, not the flat button wash. */
+  background: var(--panel-solid);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+#btn-undo:hover { background: #1d232c; border-color: rgba(255, 255, 255, 0.16); }
+.undo svg { width: 22px; height: 22px; display: block; }
+.undo[hidden] { display: none; }
+/* The drawer covers the space under the row: the arrow goes with it. */
+body.menu-open .undo { display: none; }
+
+label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.79rem;
+  color: var(--dim);
+  cursor: pointer;
+  user-select: none;
+}
+
+input[type="checkbox"] {
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+  border: 1px solid #3a424e;
+  background: #0e1218;
+  cursor: pointer;
+  position: relative;
+  flex: none;
+}
+input[type="checkbox"]:checked {
+  background: var(--green);
+  border-color: var(--green);
+}
+input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 1px;
+  width: 4px;
+  height: 9px;
+  border: solid #06231a;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+/* Placement wheel: the bugs that may go in the clicked cell, fanned out around
+   it. The container is a 0x0 point at the cell centre; each slot carries its own
+   ring offset so the hex button keeps its own hover transform. */
+.wheel {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+
+/* A frosted ring under the buttons, not a disc: it covers exactly the footprint
+   the bug options occupy and leaves the clicked cell itself sharp, so you can
+   still see where the piece is going. `--ring` is the radius openWheel() uses,
+   so the blur follows the number of bugs in the ring. */
+.wheel::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--ring, 96px) * 2 + 116px);
+  height: calc(var(--ring, 96px) * 2 + 116px);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(8, 4, 2, 0.3);
+  backdrop-filter: blur(11px);
+  -webkit-backdrop-filter: blur(11px);
+  -webkit-mask-image: radial-gradient(closest-side,
+    transparent calc(var(--ring, 96px) - 46px),
+    #000 calc(var(--ring, 96px) - 24px),
+    #000 calc(var(--ring, 96px) + 32px),
+    transparent calc(var(--ring, 96px) + 58px));
+  mask-image: radial-gradient(closest-side,
+    transparent calc(var(--ring, 96px) - 46px),
+    #000 calc(var(--ring, 96px) - 24px),
+    #000 calc(var(--ring, 96px) + 32px),
+    transparent calc(var(--ring, 96px) + 58px));
+}
+
+.wheel .slot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 62px;
+  height: 70px;
+  margin-left: -31px;
+  margin-top: -35px;
+  transform: translate(var(--dx, 0), var(--dy, 0));
+  pointer-events: auto;
+  animation: wheel-in 0.14s ease-out both;
+}
+
+/* The wheel's tiles float over the table, so they get a shadow -- but it has to
+   follow the hexagon, not the 62x70 box they sit in. A `box-shadow` here used to
+   be invisible: the button was clipped to a hexagon, and clip-path clips the
+   shadow with it. When the hexagon moved to ::before (so the count could hang
+   outside the tile) the button stopped being clipped and the shadow started
+   painting as a rounded rectangle behind every option. `drop-shadow` follows the
+   silhouette instead, which is what the eye expects the tile to cast. */
+.wheel .bug {
+  width: 62px;
+  height: 70px;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
+}
+
+/* Hover restates the shadow: `filter` is one property, and the generic hover rule
+   would replace it with brightness alone, dropping the lift mid-pointer. */
+.wheel .bug:hover:not(.dead) {
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55)) brightness(1.06);
+}
+
+@keyframes wheel-in {
+  from { opacity: 0; transform: translate(var(--dx, 0), var(--dy, 0)) scale(0.6); }
+  to   { opacity: 1; transform: translate(var(--dx, 0), var(--dy, 0)) scale(1); }
+}
+
+label.level { justify-content: space-between; gap: 10px; }
+label.level > span { flex: none; }
+
+/* Search-depth slider. The filled part of the track is the same --pct the
+   readout uses, so the thumb, the fill and the number cannot disagree. */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1 1 auto;
+  min-width: 72px;
+  height: 6px;
+  margin: 0;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    #7f8ea6 0,
+    #7f8ea6 var(--pct, 22%),
+    #272b33 var(--pct, 22%),
+    #272b33 100%
+  );
+  cursor: pointer;
+  outline: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--white-body);
+  border: 2px solid #0e1218;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--white-body);
+  border: 2px solid #0e1218;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+input[type="range"]:focus-visible { box-shadow: 0 0 0 2px #9fb4d6; }
+label.level > output {
+  flex: none;
+  min-width: 1.5ch;
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+/* ---------------- log ---------------- */
+
+.logpanel { flex: 1; min-height: 90px; display: flex; flex-direction: column; }
+
+/* The log takes whatever height the drawer has left, and scrolls inside it. */
+#hud-body > .logpanel { flex: 1 1 auto; min-height: 140px; }
+#hud-body > .logpanel #log { flex: 1 1 auto; min-height: 0; }
+
+/* While the menu is open the board furniture steps aside: the reserve bar and
+   the hint would otherwise sit under the open HUD, and the opponent's reserve
+   and the pill are the row's own -- the drawer below already says whose turn it
+   is, in words. They go by `visibility`, not `display`: their boxes stay in the
+   row, so nothing reflows and the X above the drawer is still exactly on the
+   square the menu button occupied. */
+#traybar, #hint { transition: opacity 0.16s ease; }
+body.menu-open #traybar,
+body.menu-open #hint {
+  opacity: 0;
+  pointer-events: none;
+}
+body.menu-open .panel.opp,
+body.menu-open .strength { visibility: hidden; }
+
+#log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--dim);
+  flex: 1 1 auto;
+  min-height: 60px;
+  scrollbar-width: thin;
+}
+
+#log li {
+  padding: 3px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.05);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#log li:last-child { color: var(--text); border-bottom: none; }
+#log li .w { color: var(--white-body); }
+#log li .b { color: #9fb4d6; }
+/* Where the move landed, kept quiet: it belongs to the line, not to it. */
+#log li .cell {
+  color: var(--dim);
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+#log li:last-child .cell { color: var(--text); opacity: 0.6; }
+
+/* ---------------- hint + banner ---------------- */
+
+#hint {
+  position: fixed;
+  left: var(--free-cx, 50%);
+  bottom: calc(var(--tile) + 44px);
+  transform: translateX(-50%);
+  font-size: 0.73rem;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.42);
+  background: rgba(10, 13, 17, 0.55);
+  border: 1px solid var(--line);
+  padding: 8px 16px;
+  border-radius: 999px;
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: 90vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#fatal {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 40px;
+  text-align: center;
+  color: var(--dim);
+  font-size: 0.88rem;
+}
+
+#boot-error {
+  position: fixed;
+  left: 50%;
+  bottom: 58px;
+  transform: translateX(-50%);
+  max-width: 560px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: rgba(122, 32, 32, 0.94);
+  color: #fff;
+  font-size: 0.79rem;
+  line-height: 1.5;
+  z-index: 30;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+#boot-error[hidden] { display: none; }
+
+/* Two scrims. The result is a thin one: 20% of ink over the table, so the hive
+   behind the card is dimmed but legible -- seeing *where* the Queen is boxed in
+   is the point of leaving it there, hence the Hide button and the chip. What
+   separates the card from that board is the blur, not the darkness. It costs
+   nothing here because the hive is static by then and there is nothing to
+   re-blur; the "play as" question, which covers a table still being drawn, keeps
+   the plain 66% scrim it always had. */
+#banner,
+#start {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(5, 7, 10, 0.66);
+  z-index: 10;
+  overflow-y: auto;
+}
+#banner[hidden], #start[hidden], #banner-chip[hidden] { display: none; }
+
+/* The colour question sits above the result banner: "Play again" asks it while
+   the banner is still up. */
+#start { z-index: 12; }
+
+#banner {
+  background: rgba(5, 7, 10, 0.2);
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+  /* The card arrives a beat after the last tile lands; fading it in beats a
+     dialog slamming down over a board the player has not finished reading. */
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+#banner.in { opacity: 1; }
+
+/* Collapsed: the scrim goes, the card goes, the clicks fall through to the
+   table, and the one-line chip carries the sentence the card carried. */
+#banner.mini {
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* The result chip: bottom left, above the reserve bar, which is the one strip of
+   the window the board never uses. */
+#banner-chip {
+  position: fixed;
+  left: 16px;
+  bottom: calc(var(--tile) * 1.08 + 56px);
+  z-index: 11;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 209, 102, 0.34);
+  background: var(--panel);
+  color: var(--accent);
+  font-size: 0.82rem;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  animation: pop 0.18s ease-out;
+}
+#banner-chip:hover { border-color: rgba(255, 209, 102, 0.6); }
+/* The chevron: it says "this opens back up" without a second word. */
+#banner-chip i {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(255, 209, 102, 0.16);
+  position: relative;
+}
+#banner-chip i::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-top: 1.5px solid currentColor;
+  border-left: 1.5px solid currentColor;
+  transform: translate(-50%, -25%) rotate(45deg);
+}
+
+#banner .card,
+#start .card {
+  background: var(--panel-solid);
+  border: 1px solid rgba(255, 209, 102, 0.4);
+  border-radius: 18px;
+  padding: 28px 32px;
+  text-align: center;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  animation: pop 0.25s ease-out;
+  /* A grid item sizes its track from its own content, so `max-width: 100%` does
+     not stop it overflowing a narrow phone: ask the viewport, less the 16px
+     gutters the overlay adds. */
+  width: min(380px, calc(100vw - 32px));
+}
+
+#banner h2,
+#start h2 {
+  display: block;
+  font-size: 1.5rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+
+#banner p,
+#start p {
+  margin: 0 0 18px;
+  font-size: 0.88rem;
+  color: var(--dim);
+  line-height: 1.5;
+}
+
+/* The two ways out of the result: play again, or get out of the way. The
+   primary keeps the weight, the helper stays quiet beside it. */
+.cardact {
+  display: flex;
+  gap: 10px;
+}
+.cardact .primary { flex: 1 1 auto; }
+
+/* Collapsing the card is what the Hide button does; the chip is the way back.
+   The card is left in the grid (invisible) so bringing it back does not move
+   anything. */
+#banner .card { transition: opacity 0.2s ease, transform 0.2s ease; }
+#banner.mini .card {
+  opacity: 0;
+  transform: scale(0.97);
+  pointer-events: none;
+}
+
+/* The settings card in the drawer. */
+.optlist {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+/* The line of small print at the bottom of the drawer. */
+.support {
+  margin: 0;
+  padding: 2px 4px 6px;
+  font-size: 0.72rem;
+  line-height: 1.55;
+  color: rgba(139, 149, 165, 0.85);
+}
+
+.support a {
+  color: var(--accent);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(255, 209, 102, 0.35);
+}
+.support a:hover { border-bottom-color: var(--accent); }
+
+@keyframes pop {
+  from { transform: scale(0.94); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+@media (max-width: 880px) {
+  html { font-size: 15px; }
+  #hud {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+    /* The desktop card is centred and never wider than the window; down here it
+       is a strip between two margins, and keeping the old cap made it 4px
+       narrower than its own `right` -- which the top bar then overflowed. */
+    max-width: none;
+    transform: none;
+    max-height: calc(100vh - 20px);
+  }
+  .panel.opp, #hud-body > * { padding: 10px 12px; }
+  #hud-body > * { min-width: 0; }
+  .logpanel { display: none; }
+  .panel.opp { padding: 8px 10px; }
+  #traybar {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    transform: none;
+    gap: 8px;
+    /* The extra 4px at the bottom is the badge's: it hangs half a disc below
+       each tile, and without the room it touches the panel's edge. */
+    padding: 8px 10px 12px;
+  }
+  #traybar .tray {
+    grid-template-columns: repeat(8, 1fr);
+    width: 100%;
+    gap: 4px;
+  }
+  #hint { display: none; }
+}
+
+/* Below this the row stops fitting at the window's width, so the tile shrinks
+   instead. Down here the row takes the same 8px margins as the reserve bar at
+   the bottom of the screen, so the two bars share an edge. */
+@media (max-width: 560px) {
+  /* The bottom bar's margins, not the screen's: `width - 16`, not `width - 2`. */
+  #hud { left: 8px; right: 8px; }
+  /* The drawer takes the row's width down here instead of its reading width, so
+     the card and the two bars all share the same 8px margins. */
+  #hud-body { width: 100%; }
+  :root {
+    /* The bottom bar's tiles: at 320px this lands on a 28px tile, at 360px on 35px,
+       and the clamp keeps eight of them inside the bar's own margins on the way
+       up. The top bar does not read this any more: its reserve takes whatever
+       width the row gives it (see .panel.opp). */
+    --tile: min(clamp(38px, 10vw, 54px), calc((100vw - 123px) / 6.72));
+  }
+  .topbar {
+    width: 100%;
+    /* The desktop row's 8px, so the pill stands the same distance off the bar at
+       every width. */
+    --row-gap: 8px;
+    /* Left to right: the pill, the reserve, and the button joined onto its right
+       edge. `space-between` would pull the panel away from the button and break
+       the join. */
+    justify-content: flex-start;
+  }
+  /* The bar grows into the room instead of leaving it beside the pill. The tiles
+     are sized by the window (see --tile above), so on most phones the row came up
+     a little short of `width - 16` -- and `margin-left: auto`, which used to place
+     the strip at the right edge, turned that shortfall into a hole after the pill:
+     8px at 320, 82px at 560. Give the panel the free space and let the tiles share
+     it, and the pill is 8px from the bar at every width, with the row still ending
+     flush at the button. */
+  .panel.opp {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 8px 10px;
+  }
+  .panel.opp .tray {
+    width: 100%;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+  .tray.dim { gap: 3px; }
+  .strength { width: 12px; }
+}
+
+/* The two colour buttons in the opening dialog. */
+#start .picks { display: flex; gap: 10px; }
+#start .picks button { flex: 1 1 0; }
