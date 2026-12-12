@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bugs on a hex grid — a fan implementation</title>
+  <meta name="description" content="An unofficial, no-install browser game of the bug-tile tabletop game: 3D board, a search engine for the opponent, and the Mosquito, Ladybug and Pillbug. Fan project, not affiliated with the publisher.">
+  <meta name="theme-color" content="#241004">
+  <!-- The tab icon: the Queen Bee glyph from js/art.js in the HUD's count accent,
+       on a charcoal tile. SVG first; the PNG is for browsers that only take a
+       raster, and the 180 square one is what iOS puts on a home screen. -->
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="favicon-180.png">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js",
+        "three/addons/": "./vendor/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="wheel" class="wheel" hidden></div>
+
+  <aside id="hud">
+    <!-- One row across the top: the board strength as a vertical pill, the
+         opponent's reserve, and the menu button as that reserve bar's last
+         segment. Nothing is written in it -- the tiles and the pill say what they
+         mean, and a label on a strip this small is the first thing to go when the
+         window narrows. The button is a sibling of the panel, not a child, on
+         purpose: it turns into the X that closes the drawer, in place, and the
+         panel is only hidden with `visibility` when the drawer opens, so the box
+         the button occupies never moves (see setMenu in js/main.js). Everything
+         else lives in #hud-body and waits to be asked for. -->
+    <div class="topbar" id="topbar">
+      <div id="strength" class="strength" title="Relative board strength">
+        <div id="strength-fill" class="strength-fill"></div>
+        <div class="strength-center"></div>
+      </div>
+      <section class="panel opp">
+        <div id="tray-opp" class="tray dim"></div>
+      </section>
+      <button id="btn-menu" class="menu" aria-label="Show menu"
+              aria-expanded="false" aria-controls="hud-body">
+        <i></i><i></i><i></i>
+      </button>
+    </div>
+
+    <!-- Undo, out of the drawer and under the row's right end: it is a single
+         control, and it only exists once there is a move to take back. The arrow
+         is Material Symbols' `undo` (Apache 2.0), inlined so it takes the text
+         colour and leaves no request behind. -->
+    <button id="btn-undo" class="undo" aria-label="Undo the last move" title="Undo" hidden>
+      <svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+        <path d="M259-200v-60h310q70 0 120.5-46.5T740-422q0-69-50.5-115.5T569-584H274l114
+                 114-42 42-186-186 186-186 42 42-114 114h294q95 0 163.5 64T800-422q0 94-68.5
+                 158T568-200H259Z"/>
+      </svg>
+    </button>
+
+    <div id="hud-body" hidden>
+      <section class="status">
+        <div class="turnline">
+          <span id="turn-dot" class="dot w"></span>
+          <span id="turn-text">White to move</span>
+        </div>
+        <div class="meta" id="meta">
+          <span id="turn-no">Turn 1</span>
+          <span id="move-count">11 legal moves</span>
+        </div>
+        <!-- The engine's own number: whitepawns plus the depth behind them. It
+             lives in the drawer because it is detail, not part of the glance
+             the bar above the table is for. -->
+        <p id="strength-note" class="evalnote" hidden></p>
+        <p id="notice" class="notice" hidden></p>
+      </section>
+
+      <section class="panel controls">
+        <div class="row">
+          <button id="btn-new" class="primary">New game</button>
+          <a id="btn-rules" class="btn" href="https://www.youtube.com/watch?v=-_CT8cgOR5Q"
+             target="_blank" rel="noopener noreferrer">Rules</a>
+        </div>
+        <div class="row">
+          <button id="btn-cam">Reset view</button>
+        </div>
+      </section>
+
+      <!-- The settings live here, in the drawer, not behind a second dialog. -->
+      <section class="panel settings">
+        <h2>Settings</h2>
+        <div class="optlist">
+          <label><input type="checkbox" id="opt-bot" checked> Bot plays the opponent</label>
+          <label class="level"><span>Difficulty</span>
+            <input type="range" id="opt-level" min="1" max="7" step="1" value="2"
+                   aria-label="Difficulty" aria-describedby="level-out">
+            <output id="level-out" for="opt-level">2</output>
+          </label>
+          <label><input type="checkbox" id="opt-tournament"> Tournament opening rule</label>
+          <label><input type="checkbox" id="opt-exp" checked> Expansions (Mosquito, Ladybug, Pillbug)</label>
+        </div>
+      </section>
+
+      <section class="panel logpanel">
+        <h2>Moves</h2>
+        <ol id="log"></ol>
+      </section>
+
+      <p class="support">
+        Hive is designed and published by <strong>Gen42 Games</strong>. This is an
+        unofficial fan project: it is not affiliated with Gen42, and the name and
+        the game are theirs, not ours. If you enjoy playing here, buy the real
+        thing — <a href="https://www.gen42.com/product/hive-ultimate/"
+        target="_blank" rel="noopener">Hive Ultimate</a>, the edition that includes
+        all three expansions, straight from the makers. For online games against
+        people rather than a bot, the official multiplayer version runs in the
+        browser on <a href="https://boardgamearena.com/gamepanel?game=hive"
+        target="_blank" rel="noopener">Board Game Arena</a>.
+      </p>
+    </div>
+  </aside>
+
+  <div id="hint">Click a glowing cell to pick a piece for it, or a tile in your reserve first. Drag to move the view.</div>
+
+  <section id="traybar">
+    <div id="tray" class="tray"></div>
+  </section>
+
+  <!-- The tower inspector: a second click on a tower shows its pieces here, top
+       of the stack at the top. It is a DOM card because a 3D fan would have to
+       cover the six neighbours, which are the top piece's move targets. -->
+  <div id="inspect" hidden role="dialog" aria-label="Tower pieces, top first"></div>
+
+  <div id="boot-error" hidden></div>
+
+  <div id="start" hidden>
+    <div class="card">
+      <h2>Play as</h2>
+      <p>You take one colour and the bot takes the other. White places the first tile.</p>
+      <div class="picks">
+        <button id="pick-w" class="primary">White</button>
+        <button id="pick-b">Black</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- The result waits two seconds (see BANNER_DELAY in main.js) and can be
+       collapsed to the chip below, which is the same sentence in one line. -->
+  <div id="banner" hidden role="dialog" aria-labelledby="banner-title">
+    <div class="card">
+      <h2 id="banner-title">White wins</h2>
+      <p id="banner-sub">Black's Queen Bee is surrounded.</p>
+      <div class="cardact">
+        <button id="banner-btn" class="primary">Play again</button>
+        <button id="banner-hide" title="Hide the result and look at the board">Hide</button>
+      </div>
+    </div>
+  </div>
+
+  <button id="banner-chip" hidden aria-label="Show the result">
+    <span id="banner-chip-text">White wins</span>
+    <i aria-hidden="true"></i>
+  </button>
+
+  <script>
+    // Fail loudly: a module that never loads used to leave a silent empty table.
+    (function () {
+      function show(msg) {
+        var box = document.getElementById('boot-error');
+        if (!box) return;
+        box.hidden = false;
+        box.textContent = msg;
+      }
+      window.addEventListener('error', function (e) {
+        show('Startup error: ' + (e.message || e.error || 'unknown'));
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        show('Startup error: ' + ((e.reason && e.reason.message) || e.reason));
+      });
+      setTimeout(function () {
+        if (window.__hiveBooted) return;
+        show('The game script did not start. Open the console (F12) for the error — usually a missing file or a blocked module.');
+      }, 4000);
+    })();
+  </script>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
